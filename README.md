@@ -23,6 +23,9 @@ Prérequis : Linux avec Vulkan (pilote NVIDIA récent pour le ray tracing), `car
 cargo run --release
 # ou, pour un lancement direct sans reconstruction :
 ./target/release/gryzor-3d
+# ou les paquets distribuables (voir § 9) :
+./dist/GRYZOR-3D-x86_64.AppImage
+./dist/GRYZOR-3D-windows-x64/GRYZOR-3D.exe
 ```
 
 Les assets sont cherchés dans `<dossier du projet>/assets` (chemin absolu calculé à la compilation via `CARGO_MANIFEST_DIR`) : le binaire peut être lancé depuis n'importe quel dossier.
@@ -339,7 +342,52 @@ GITHUB_TOKEN=ghp_xxx python3 tools/publish_github.py --non-interactive
 - Pas de force push : si le dépôt distant contient déjà des commits, le script s'arrête et propose `git pull --rebase origin main`.
 - `.gitignore` exclut `/target`, `__pycache__/` et `*.pyc` ; le dépôt local pèse ≈ 100 Mo (assets 52 Mo + captures 58 Mo, dont la capture 8K de 18 Mo).
 
-## 9. Crédits
+## 9. Compiler les paquets distribuables (AppImage Linux / .exe Windows)
+
+Deux scripts produisent les binaires prêts à distribuer dans `dist/` (ignoré par git, à joindre à une release GitHub) :
+
+```bash
+./tools/build_appimage.sh     # -> dist/GRYZOR-3D-x86_64.AppImage
+./tools/build_windows.sh      # -> dist/GRYZOR-3D-windows-x64/GRYZOR-3D.exe + assets/ + LISEZMOI.txt + zip
+```
+
+### AppImage Linux (`dist/GRYZOR-3D-x86_64.AppImage`, ≈ 65 Mo)
+
+- Construite par `tools/build_appimage.sh` : `cargo build --release`, binaire `strip`-é, AppDir avec
+  `usr/bin/gryzor-3d`, `usr/share/gryzor-3d/assets`, `usr/lib` (bibliothèques non système : asound, udev,
+  wayland-client, ffi, gcc_s — glibc, pilotes et loader Vulkan restent ceux du système), `AppRun`,
+  `.desktop` et icône 512×512.
+- `appimagetool` est récupéré/extrait automatiquement dans `~/.cache/gryzor-3d-appimage` (réutilise un cache
+  existant s'il y en a un).
+- Prérequis d'exécution : Linux x86_64 avec pilote Vulkan. Si FUSE n'est pas installé :
+  `./GRYZOR-3D-x86_64.AppImage --appimage-extract-and-run`.
+- Testé via `--appimage-extract-and-run` depuis un autre dossier que le projet : assets résolus via
+  `$APPDIR/usr/share/gryzor-3d/assets`, rendu raster par défaut, capture 1280×720 OK (0 erreur).
+
+### Windows x64 (`dist/GRYZOR-3D-windows-x64/GRYZOR-3D.exe` + `GRYZOR-3D-windows-x64.zip`)
+
+- Construit par `tools/build_windows.sh` avec **cargo-xwin** (cible `x86_64-pc-windows-msvc`, en-têtes/bibliothèques
+  MSVC téléchargées dans `~/.cache/cargo-xwin`), CRT lié statiquement (`-C target-feature=+crt-static`) :
+  aucun runtime VC++ à installer.
+- Prérequis de build : `cargo-xwin`, `clang`, `lld-link`, `llvm-lib`, `llvm-rc`, `zip`.
+- Le paquet contient `GRYZOR-3D.exe`, le dossier `assets/` (à laisser à côté de l'exe) et `LISEZMOI.txt`
+  (touches, options, prérequis). Prérequis joueur : Windows 10/11 64 bits avec pilote Vulkan à jour.
+  Le jeu démarre en rasterisation HQ ; F1 tente le ray tracing si le GPU/driver l'expose.
+- L'icône 512×512 (`assets/icon.png`) est générée par `tools/gen_icon.py` (utilisée pour l'AppImage et le `.desktop`).
+- Tailles obtenues : `GRYZOR-3D.exe` ≈ 64 Mo (PE32+ x86-64, CRT statique), dossier complet 117 Mo (102 fichiers),
+  archive `GRYZOR-3D-windows-x64.zip` ≈ 60 Mo.
+- **Testé sous Wine 11.19** (Vulkan NVIDIA, RTX 3070) depuis le dossier du paquet : lancement, résolution des assets
+  à côté de l'exe, rendu raster HQ par défaut, capture 1280×720 OK (0 erreur). Non testé sur un Windows natif
+  (pilote Vulkan Windows requis).
+
+### Résolution des assets au lancement
+
+Le binaire cherche le dossier `assets` dans cet ordre : `$GRYZOR_ASSETS` (défini par l'`AppRun` de l'AppImage),
+`$APPDIR/usr/share/gryzor-3d/assets`, `<dossier de l'exe>/assets` (paquet Windows), `<exe>/../share/gryzor-3d/assets`,
+`<exe>/../../share/gryzor-3d/assets`, `./assets`, puis `CARGO_MANIFEST_DIR/assets` (développement `cargo run`).
+Le chemin retenu est affiché au lancement (`[gryzor-3d] assets : ...`).
+
+## 10. Crédits
 
 - Moteur : [Bevy](https://bevy.org) 0.20.1 (MIT/Apache-2.0), wgpu 30 (Vulkan), `bevy_solari` 0.20.1.
 - Outils : Blender 5.2 LTS (headless), Python 3 / numpy / Pillow, Rust 1.100.

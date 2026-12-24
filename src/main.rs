@@ -287,8 +287,44 @@ impl StartInScene {
     }
 }
 
+/// Résout le dossier `assets` au lancement, quel que soit le mode de distribution :
+/// variable `GRYZOR_ASSETS`, AppImage (`$APPDIR/usr/share/gryzor-3d/assets`), dossier de l'exécutable
+/// (`<exe>/assets`, `<exe>/../share/gryzor-3d/assets`, `<exe>/../../share/gryzor-3d/assets`),
+/// dossier courant (`./assets`), puis chemin de compilation (`CARGO_MANIFEST_DIR/assets`).
+fn resolve_assets_dir() -> String {
+    let has_assets = |p: &std::path::Path| p.join("models").is_dir() && p.join("textures").is_dir() && p.join("audio").is_dir();
+    if let Ok(p) = std::env::var("GRYZOR_ASSETS") {
+        let p = std::path::PathBuf::from(p);
+        if has_assets(&p) {
+            return p.to_string_lossy().into_owned();
+        }
+    }
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(appdir) = std::env::var("APPDIR") {
+        candidates.push(std::path::PathBuf::from(appdir).join("usr/share/gryzor-3d/assets"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("assets"));
+            candidates.push(dir.join("../share/gryzor-3d/assets"));
+            candidates.push(dir.join("../../share/gryzor-3d/assets"));
+            candidates.push(dir.join("../../../share/gryzor-3d/assets"));
+        }
+    }
+    candidates.push(std::path::PathBuf::from("assets"));
+    candidates.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+    for c in candidates {
+        if has_assets(&c) {
+            let resolved = c.canonicalize().unwrap_or(c);
+            return resolved.to_string_lossy().into_owned();
+        }
+    }
+    format!("{}/assets", env!("CARGO_MANIFEST_DIR"))
+}
+
 fn main() {
     let mut cli = parse_cli();
+    eprintln!("[gryzor-3d] assets : {}", resolve_assets_dir());
     if let Some((w, h)) = cli.offscreen {
         // Le rendu hors-écran se fait dans une texture de taille w×h ; la fenêtre ne sert qu'à l'événementiel.
         cli.width = w;
@@ -315,7 +351,7 @@ fn main() {
                 ..default()
             })
             .set(AssetPlugin {
-                file_path: format!("{}/assets", env!("CARGO_MANIFEST_DIR")),
+                file_path: resolve_assets_dir(),
                 ..default()
             }),
         bevy::solari::prelude::SolariPlugins,
