@@ -1,5 +1,9 @@
 //! Interface : HUD, écran titre, pause, game over, victoire, FPS, saisie des menus.
 use bevy::prelude::*;
+use bevy::reflect::TypePath;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
+use bevy::ui_render::prelude::{MaterialNode, UiMaterial};
 
 use crate::assets::{ui_font, ui_font_mono, ui_font_ready};
 use crate::player::Player;
@@ -45,6 +49,38 @@ pub struct CracktroLogo;
 pub struct CracktroSlide;
 #[derive(Component)]
 pub struct CracktroPrompt;
+/// Matériau UI du plasma plein écran de la cracktro (shader `assets/shaders/plasma.wesl`).
+#[derive(AsBindGroup, Asset, TypePath, Debug, Clone)]
+pub struct PlasmaMaterial {
+    #[uniform(0)]
+    pub params: Vec4,
+}
+
+impl UiMaterial for PlasmaMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/plasma.wesl".into()
+    }
+}
+
+#[derive(Component)]
+pub struct CoreLogo {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Component)]
+pub struct VectorBall {
+    pub group: u8,
+    pub idx: usize,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
 #[derive(Component)]
 pub struct HStar {
     pub x: f32,
@@ -693,7 +729,7 @@ fn hsv_to_color(h: f32, s: f32, v: f32) -> Color {
     Color::srgb(r, g, b)
 }
 
-const SINE_LINE1: &str = "◆ GRYZOR 3D — JUNGLE STRIKE ◆ HOMMAGE 3D À GRYZOR / CONTRA (AMSTRAD CPC 6128, 1987) ◆ 100 % RUST · BEVY 0.20 · WGPU / VULKAN · RASTERISATION HAUTE QUALITÉ PAR DÉFAUT + RAY TRACING TEMPS RÉEL SOLARI [F1] ◆ 53 MODÈLES 3D GÉNÉRÉS SOUS BLENDER · 19 TEXTURES · 18 SONS · AUCUN ASSET EXTERNE ◆ 215 MÈTRES · 4 SECTEURS · 5 ARMES · 13 SOLDATS · 6 TOURELLES · 13 DRONES · 1 BOSS ◆ JOUEZ, AMUSEZ-VOUS, ET PRENEZ UN POD ◆ ";
+const SINE_LINE1: &str = "◆ GRYZOR 3D — JUNGLE STRIKE ◆ HOMMAGE 3D À GRYZOR / CONTRA (AMSTRAD CPC 6128, 1987) ◆ 100 % RUST · BEVY 0.20 · WGPU / VULKAN · RASTERISATION HAUTE QUALITÉ PAR DÉFAUT + RAY TRACING TEMPS RÉEL SOLARI [F1] ◆ 53 MODÈLES 3D GÉNÉRÉS SOUS BLENDER · 21 TEXTURES · 18 SONS · AUCUN ASSET EXTERNE ◆ 215 MÈTRES · 4 SECTEURS · 5 ARMES · 13 SOLDATS · 6 TOURELLES · 13 DRONES · 1 BOSS ◆ JOUEZ, AMUSEZ-VOUS, ET PRENEZ UN POD ◆ ";
 
 const SINE_LINE2: &str = "★ GREETZ : RAZOR 1911 · CORE · FAIRLIGHT · ANDROMEDA · TRIAD · SCOOPEX · PARADOX · CHROME · CNCD · FARBRAUSCH · POUET.NET ★ RESPECT AUX PIONNIERS DU CPC 6128, DE L'AMIGA ET DE L'ATARI ST ★ HOMMAGE AMICAL SANS AUCUNE AFFILIATION ★ QUE LA JUNGLE RESTE LIBRE ★ ";
 
@@ -707,7 +743,7 @@ const CRACKTRO_SLIDES: &[&str] = &[
     "▶  CODE : RUST 1.100 · BEVY 0.20.1 · WGPU 30 / VULKAN",
     "▶  RENDU PAR DÉFAUT : RASTERISATION HQ (TAA · SSAO · OMBRES · BLOOM)",
     "▶  RAY TRACING TEMPS RÉEL SOLARI (ReSTIR · GI · OMBRES) : TOUCHE F1",
-    "▶  ASSETS : 53 MODÈLES 3D GÉNÉRÉS SOUS BLENDER 5.2 · 19 TEXTURES · 18 SONS WAV",
+    "▶  ASSETS : 53 MODÈLES 3D GÉNÉRÉS SOUS BLENDER 5.2 · 21 TEXTURES · 18 SONS WAV",
     "▶  NIVEAU : 215 M · 4 SECTEURS · 5 ARMES · 13 SOLDATS · 6 TOURELLES · 13 DRONES",
     "▶  BOSS : MÉCHA MARAIS-9 · 90 PV · 2 PHASES · RENFORTS · 10 000 POINTS",
     "▶  100 % PROCÉDURAL · AUCUN ASSET EXTERNE · 3 VIES · CHECKPOINTS · 0 SAVE",
@@ -719,8 +755,16 @@ const CRACKTRO_SLIDES: &[&str] = &[
 /// champ d'étoiles pseudo-3D, barres raster arc-en-ciel, logo rebondissant, diapositives de crédits,
 /// et zone de scrolling avec deux lignes de texte **sinusoïdales** (lettre par lettre, police monospace)
 /// qui ondulent et défilent vers la gauche devant un **starfield horizontal** (traînées lumineuses en 3 couches).
-pub fn enter_cracktro(mut commands: Commands, window: Single<&Window>) {
+/// S'y ajoutent un fond **plasma** (shader UI), des **vectorballs** (cube et tore de boules 3D) et un logo
+/// **CORE** texturé qui rebondit sur les bords.
+pub fn enter_cracktro(
+    mut commands: Commands,
+    window: Single<&Window>,
+    asset_server: Res<AssetServer>,
+    mut plasma_mats: ResMut<Assets<PlasmaMaterial>>,
+) {
     let win_w = window.width().max(640.0);
+    let win_h = window.height().max(360.0);
     let root = commands
         .spawn((
             CracktroRoot,
@@ -734,6 +778,21 @@ pub fn enter_cracktro(mut commands: Commands, window: Single<&Window>) {
             BackgroundColor(Color::srgb(0.008, 0.008, 0.022)),
         ))
         .id();
+
+    // ---- plasma plein écran (fond animé par shader UI)
+    commands.spawn((
+        ChildOf(root),
+        MaterialNode(plasma_mats.add(PlasmaMaterial { params: Vec4::new(0.0, win_w / win_h, 0.0, 0.0) })),
+        ZIndex(-3000),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(0),
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+    ));
 
     // ---- champ d'étoiles (pseudo-3D, jaillissent du centre)
     let mut seed: u32 = 0x5EED_C0DE;
@@ -780,7 +839,7 @@ pub fn enter_cracktro(mut commands: Commands, window: Single<&Window>) {
             col_node.align_items = AlignItems::FlexEnd;
         }
         let col_e = commands.spawn((ChildOf(root), col_node)).id();
-        for idx in 0..26 {
+        for idx in 0..20 {
             commands.spawn((
                 ChildOf(col_e),
                 RasterBar { col, idx },
@@ -790,6 +849,60 @@ pub fn enter_cracktro(mut commands: Commands, window: Single<&Window>) {
                     ..default()
                 },
                 BackgroundColor(hsv_to_color(idx as f32 * 0.035, 0.95, 1.0)),
+            ));
+        }
+    }
+
+    // ---- logo « CORE » texturé (assets/textures/logo_core.png) qui rebondit sur les bords
+    let lh = (win_h * 0.105).clamp(56.0, 130.0);
+    let lw = lh * (560.0 / 210.0);
+    let lx0 = win_w * 0.58;
+    let ly0 = win_h * 0.16;
+    let spd = win_h / 720.0;
+    commands.spawn((
+        ChildOf(root),
+        CoreLogo { x: lx0, y: ly0, vx: 88.0 * spd, vy: 64.0 * spd, w: lw, h: lh },
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(lx0),
+            top: px(ly0),
+            width: px(lw),
+            height: px(lh),
+            ..default()
+        },
+        ImageNode::new(asset_server.load("textures/logo_core.png")),
+    ));
+
+    // ---- vectorballs : cube 3×3×3 (27 boules) à gauche + tore 5 lobes (44 boules) à droite
+    let ball_img: Handle<Image> = asset_server.load("textures/ball.png");
+    for group in 0..2u8 {
+        let count = if group == 0 { 27 } else { 44 };
+        for idx in 0..count {
+            let (bx, by, bz) = if group == 0 {
+                let i = idx as i32;
+                (
+                    ((i % 3) as f32 - 1.0) * 1.55,
+                    (((i / 3) % 3) as f32 - 1.0) * 1.55,
+                    ((i / 9) as f32 - 1.0) * 1.55,
+                )
+            } else {
+                let a = idx as f32 / count as f32 * std::f32::consts::TAU;
+                let rr = 2.15 + 0.85 * (a * 5.0).cos();
+                (rr * a.cos() * 0.72, 0.85 * (a * 5.0).sin() * 1.0, rr * a.sin() * 0.72)
+            };
+            commands.spawn((
+                ChildOf(root),
+                VectorBall { group, idx, x: bx, y: by, z: bz },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0),
+                    top: px(0),
+                    width: px(8),
+                    height: px(8),
+                    ..default()
+                },
+                ImageNode::new(ball_img.clone()),
+                ZIndex(-2000),
             ));
         }
     }
@@ -987,25 +1100,35 @@ pub fn exit_cracktro(mut commands: Commands, root: Query<Entity, With<CracktroRo
 pub fn cracktro_anim(
     time: Res<Time<Real>>,
     window: Single<&Window>,
+    mut plasma_mats: ResMut<Assets<PlasmaMaterial>>,
+    plasma_q: Query<&MaterialNode<PlasmaMaterial>>,
     mut stars: Query<
         (&mut Star, &mut Node, &mut BackgroundColor),
-        (Without<RasterBar>, Without<LogoBob>, Without<SineChar>, Without<HStar>),
+        (Without<RasterBar>, Without<LogoBob>, Without<SineChar>, Without<HStar>, Without<CoreLogo>, Without<VectorBall>),
     >,
     mut bars: Query<
         (&RasterBar, &mut Node, &mut BackgroundColor),
-        (Without<Star>, Without<LogoBob>, Without<SineChar>, Without<HStar>),
+        (Without<Star>, Without<LogoBob>, Without<SineChar>, Without<HStar>, Without<CoreLogo>, Without<VectorBall>),
     >,
     mut hstars: Query<
         (&mut HStar, &mut Node, &mut BackgroundColor),
-        (Without<Star>, Without<RasterBar>, Without<LogoBob>, Without<SineChar>),
+        (Without<Star>, Without<RasterBar>, Without<LogoBob>, Without<SineChar>, Without<CoreLogo>, Without<VectorBall>),
     >,
-    mut logo_bob: Query<&mut Node, (With<LogoBob>, Without<Star>, Without<RasterBar>, Without<SineChar>, Without<HStar>)>,
+    mut core_logo: Query<
+        (&mut CoreLogo, &mut Node),
+        (Without<Star>, Without<RasterBar>, Without<SineChar>, Without<HStar>, Without<LogoBob>, Without<VectorBall>),
+    >,
+    mut vectorballs: Query<
+        (&mut VectorBall, &mut Node, &mut ImageNode, &mut ZIndex),
+        (Without<Star>, Without<RasterBar>, Without<SineChar>, Without<HStar>, Without<LogoBob>, Without<CoreLogo>),
+    >,
+    mut logo_bob: Query<&mut Node, (With<LogoBob>, Without<Star>, Without<RasterBar>, Without<SineChar>, Without<HStar>, Without<CoreLogo>, Without<VectorBall>)>,
     mut logo_color: Query<&mut TextColor, (With<CracktroLogo>, Without<CracktroSlide>, Without<CracktroPrompt>, Without<SineChar>)>,
     mut slides: Query<(&mut Text, &mut TextColor), (With<CracktroSlide>, Without<CracktroPrompt>, Without<CracktroLogo>, Without<SineChar>)>,
     mut prompt: Query<&mut TextColor, (With<CracktroPrompt>, Without<CracktroSlide>, Without<CracktroLogo>, Without<SineChar>)>,
     mut sine_chars: Query<
         (&mut SineChar, &mut Node, &mut Text, &mut TextColor),
-        (Without<CracktroLogo>, Without<CracktroSlide>, Without<CracktroPrompt>, Without<Star>, Without<RasterBar>, Without<LogoBob>, Without<HStar>),
+        (Without<CracktroLogo>, Without<CracktroSlide>, Without<CracktroPrompt>, Without<Star>, Without<RasterBar>, Without<LogoBob>, Without<HStar>, Without<CoreLogo>, Without<VectorBall>),
     >,
     mut slide_idx: Local<usize>,
 ) {
@@ -1044,6 +1167,80 @@ pub fn cracktro_anim(
         node.width = px(width.clamp(36.0, 300.0));
         let hue = (t * 0.14 + i * 0.032 + side * 0.42).rem_euclid(1.0);
         bg.0 = hsv_to_color(hue, 0.92, 1.0);
+    }
+
+    // ---- plasma : avance le temps et le ratio dans le matériau UI
+    let aspect = w / h.max(1.0);
+    if let Ok(node) = plasma_q.single() {
+        if let Some(mut mat) = plasma_mats.get_mut(&node.0) {
+            mat.params = Vec4::new(t, aspect, 0.0, 0.0);
+        }
+    }
+
+    // ---- logo « CORE » : rebondit sur les bords de l'écran (style logo qui rebondit)
+    for (mut logo, mut node) in &mut core_logo {
+        logo.x += logo.vx * dt;
+        logo.y += logo.vy * dt;
+        let max_x = (w - logo.w - 8.0).max(8.0);
+        let max_y = (h - logo.h - 8.0).max(8.0);
+        if logo.x < 8.0 {
+            logo.x = 8.0;
+            logo.vx = logo.vx.abs();
+        } else if logo.x > max_x {
+            logo.x = max_x;
+            logo.vx = -logo.vx.abs();
+        }
+        if logo.y < 8.0 {
+            logo.y = 8.0;
+            logo.vy = logo.vy.abs();
+        } else if logo.y > max_y {
+            logo.y = max_y;
+            logo.vy = -logo.vy.abs();
+        }
+        let pulse = 1.0 + 0.035 * (t * 3.2).sin();
+        let ww = logo.w * pulse;
+        let hh = logo.h * pulse;
+        node.left = px(logo.x + (logo.w - ww) * 0.5);
+        node.top = px(logo.y + (logo.h - hh) * 0.5);
+        node.width = px(ww);
+        node.height = px(hh);
+    }
+
+    // ---- vectorballs : deux objets 3D de boules qui tournent et rebondissent (gauche : cube, droite : tore)
+    let radius_px = 0.078 * w.min(h);
+    for (ball, mut node, mut img, mut z) in &mut vectorballs {
+        let g = ball.group as f32;
+        let (cx, cy) = if ball.group == 0 {
+            (w * 0.105, h * 0.615)
+        } else {
+            (w * 0.895, h * 0.615)
+        };
+        let bounce = -(t * 2.1 + g * 1.9).sin().abs() * radius_px * 0.30;
+        // rotation Y puis X
+        let (sa, ca) = (t * (0.9 + 0.3 * g)).sin_cos();
+        let x1 = ball.x * ca + ball.z * sa;
+        let z1 = -ball.x * sa + ball.z * ca;
+        let ang_x = (t * 0.7).sin() * 0.55 + t * 0.42 + g * 1.3;
+        let (sb, cb) = ang_x.sin_cos();
+        let y2 = ball.y * cb - z1 * sb;
+        let z2 = ball.y * sb + z1 * cb;
+        let persp = 1.0 / (4.2 - z2 * 0.95);
+        let k = radius_px * persp * 2.00;
+        let sx = cx + x1 * k;
+        let sy = cy + bounce - y2 * k;
+        let base = if ball.group == 0 { 0.30 } else { 0.27 };
+        let size = (radius_px * base * persp * 2.6).clamp(4.0, 34.0);
+        node.left = px(sx - size * 0.5);
+        node.top = px(sy - size * 0.5);
+        node.width = px(size);
+        node.height = px(size);
+        let depth = ((persp - 0.155) / 0.42).clamp(0.0, 1.0);
+        let hue = (t * 0.24 + ball.idx as f32 * 0.055 + g * 0.5).rem_euclid(1.0);
+        let c = hsv_to_color(hue, 0.82, 1.0).to_srgba();
+        let sh = 0.62 + 0.38 * depth;
+        img.color = Color::srgba(c.red * sh, c.green * sh, c.blue * sh, 0.95);
+        // tri de profondeur relatif aux autres boules, mais toujours sous les textes (ZIndex < 0)
+        z.0 = -2500 + (persp * 2000.0) as i32;
     }
 
     // ---- logo : rebond + couleur pulsée

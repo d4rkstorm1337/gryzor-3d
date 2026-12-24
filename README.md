@@ -140,14 +140,18 @@ Aucun asset externe n'est utilisé : ni sprite, ni modèle, ni son, ni police «
 | Dossier | Contenu | Générateur |
 |---|---|---|
 | `assets/models/` | **53 modèles GLB** (PBR, matériaux + textures intégrés) | `tools/bl_characters.py`, `tools/bl_env.py` (Blender headless, API `bpy`) via `tools/bl_common.py` |
-| `assets/textures/` | **19 textures** PNG procédurales (ciel coucher de soleil, herbe/mousse, roche, pierre de temple, écorce, bois, métal, camouflages, eau + normale, cascade, glow/fumée, panneaux M/S/L/R) | `tools/gen_textures.py` (numpy + PIL) |
+| `assets/textures/` | **21 textures** PNG procédurales (ciel coucher de soleil, herbe/mousse, roche, pierre de temple, écorce, bois, métal, camouflages, eau + normale, cascade, glow/fumée, panneaux M/S/L/R, balle vectorielle `ball.png`, logo `logo_core.png`) | `tools/gen_textures.py`, `tools/gen_cracktro_assets.py` (numpy + PIL) |
+| `assets/shaders/` | `plasma.wesl` : shader de matériau UI (plasma plein écran de la cracktro) | écrit à la main |
+| `assets/icon.png` | icône 512×512 (AppImage / bureau) | `tools/gen_icon.py` |
 | `assets/audio/` | **18 WAV** : 28,7 s de musique bouclée (134 BPM, basse, arpèges, nappe, batterie, mélodie + écho) et 17 bruitages synthétisés | `tools/gen_audio.py` (numpy) |
 
 Régénérer :
 
 ```bash
 python3 tools/gen_textures.py
+python3 tools/gen_cracktro_assets.py   # ball.png + logo_core.png (cracktro)
 python3 tools/gen_audio.py
+python3 tools/gen_icon.py              # assets/icon.png
 blender -b --python tools/bl_characters.py
 blender -b --python tools/bl_env.py
 ```
@@ -176,7 +180,10 @@ la touche **F2** fait la même chose. Il ouvre un écran « About » qui est une
 intros de la scène démo (Razor 1911, CORE, Fairlight, Andromeda, Scoopex…) :
 
 - **champ d'étoiles pseudo-3D** : 90 étoiles jaillissent du centre et défilent en perspective ;
-- **barres raster arc-en-ciel** : deux colonnes de 26 barres dont la largeur ondule et dont les couleurs défilent (effet « copper bars ») ;
+- **fond plasma plein écran** : shader de matériau UI (`assets/shaders/plasma.wesl`, `UiMaterialPlugin::<PlasmaMaterial>`) — somme de sinus + distance au centre, palette cosinus, assombri (facteur ≈ 0,14–0,24) et lignes de balayage CRT pour rester lisible derrière les textes ;
+- **barres raster arc-en-ciel** : deux colonnes de 20 barres dont la largeur ondule et dont les couleurs défilent (effet « copper bars ») ;
+- **vectorballs** : deux objets 3D de boules ombrées (`assets/textures/ball.png`, teintées arc-en-ciel) qui tournent et rebondissent — un cube 3×3×3 (27 boules) à gauche et un tore à 5 lobes (44 boules) à droite, projection perspective, taille/couleur selon la profondeur et tri par `ZIndex` ;
+- **logo « CORE » texturé qui rebondit** : `assets/textures/logo_core.png` (lettres obliques cuivre/or, texture rayée + reflet diagonal, extrusion 3D, halo orange) affiché en `ImageNode` et animé en rebond sur les bords de l'écran avec pulsation ;
 - **logo géant** « GRYZOR » qui rebondit (sinus) avec couleur pulsée or/orange et ombre colorée ;
 - **diapositives de crédits** tournant toutes les 2,6 s avec fondu : code, rendu (raster HQ par défaut + ray tracing F1), assets, contenu du niveau, boss, 100 % procédural, greetz à la scène démo ;
 - **zone de scrolling sinusoïdal sur starfield horizontal** : en bas de l'écran, une zone dédiée (fond étoilé, sans raster)
@@ -288,11 +295,12 @@ src/
   fx.rs        Système de particules (pool d'entités éphémères), explosions, flashs, éclaboussures.
   audio.rs     Musique en boucle + file de bruitages avec anti-spam.
   ui.rs        HUD (vies, score, arme, secteur, barre de boss, bandeau, flash), écran titre + bouton ABOUT,
-               cracktro animée (étoiles, barres raster latérales, logo, diapositives, zone de sine scrollers), pause,
+               cracktro animée (plasma, étoiles, logo CORE rebondissant, vectorballs, barres raster, diapositives, sine scrollers), pause,
                Game Over, victoire, FPS/mode, saisie des menus, bascule de visibilité.
 tools/
-  gen_textures.py, gen_audio.py, bl_common.py, bl_characters.py, bl_env.py
-assets/        models/ (53 GLB), textures/ (19 PNG), audio/ (18 WAV), fonts/ (3 TTF : DejaVu Sans Bold, DejaVu Sans, DejaVu Sans Mono Bold)
+  gen_textures.py, gen_cracktro_assets.py, gen_icon.py, gen_audio.py, bl_common.py, bl_characters.py, bl_env.py,
+  build_appimage.sh, build_windows.sh
+assets/        models/ (53 GLB), textures/ (21 PNG), shaders/plasma.wesl, audio/ (18 WAV), fonts/ (3 TTF : DejaVu Sans Bold, DejaVu Sans, DejaVu Sans Mono Bold), icon.png
 docs/screenshots/  captures 1080p et ultralarge
 ```
 

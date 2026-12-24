@@ -355,6 +355,7 @@ fn main() {
                 ..default()
             }),
         bevy::solari::prelude::SolariPlugins,
+        bevy::ui_render::prelude::UiMaterialPlugin::<ui::PlasmaMaterial>::default(),
     ))
     .insert_resource(cli.clone())
     .init_state::<GameState>()
