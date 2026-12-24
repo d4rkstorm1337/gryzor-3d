@@ -26,17 +26,20 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 API = "https://api.github.com"
+UPLOADS = "https://uploads.github.com"
 DEFAULT_OWNER = "d4rkstorm1337"
 DEFAULT_REPO = "gryzor-3d"
 USER_AGENT = "gryzor-3d-publisher/1.0"
@@ -246,6 +249,112 @@ def push_with_token(root: Path, token: str) -> None:
             pass
 
 
+def sha256_of(file: Path) -> str:
+    h = hashlib.sha256()
+    with open(file, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def upload_release_asset(owner: str, repo: str, release_id: int, file: Path, token: str) -> None:
+    """Envoie un fichier comme asset de release (remplace l'ancien asset de même nom s'il existe)."""
+    name = file.name
+    st, data = api_request("GET", f"/repos/{owner}/{repo}/releases/{release_id}/assets", token)
+    if st == 200 and isinstance(data, list):
+        for a in data:
+            if isinstance(a, dict) and a.get("name") == name:
+                info(f"suppression de l'ancien asset {name}...")
+                api_request("DELETE", f"/repos/{owner}/{repo}/releases/assets/{a['id']}", token)
+    size = file.stat().st_size
+    info(f"upload de {name} ({size / 1024 / 1024:.1f} Mo)...")
+    req = urllib.request.Request(
+        f"{UPLOADS}/repos/{owner}/{repo}/releases/{release_id}/assets?name={name}",
+        data=file.read_bytes(),
+        method="POST",
+    )
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("X-GitHub-Api-Version", "2022-11-28")
+    req.add_header("User-Agent", USER_AGENT)
+    req.add_header("Content-Type", "application/octet-stream")
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            data = json.loads(r.read().decode("utf-8"))
+            info(f"asset en ligne : {data.get('browser_download_url')}")
+    except urllib.error.HTTPError as e:
+        die(f"upload asset HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:500]}")
+
+
+def release_assets(root: Path) -> list[Path]:
+    dist = root / "dist"
+    return [dist / "GRYZOR-3D-x86_64.AppImage", dist / "GRYZOR-3D-windows-x64.zip"]
+
+
+def release_body(assets: list[Path]) -> str:
+    hashes = "\n".join(f"- `{a.name}` : `{sha256_of(a)}`" for a in assets)
+    return (
+        "## GRYZOR 3D — JUNGLE STRIKE v0.1.0\n\n"
+        "Run & gun 3D hommage à **Gryzor / Contra** (Amstrad CPC 6128, 1987), écrit en **Rust** avec **Bevy 0.20.1** "
+        "(wgpu 30 / Vulkan).\n\n"
+        "### Téléchargements\n"
+        "- **Linux x86_64** : `GRYZOR-3D-x86_64.AppImage` (≈ 65 Mo) — `chmod +x GRYZOR-3D-x86_64.AppImage && ./GRYZOR-3D-x86_64.AppImage` "
+        "(si FUSE est absent : `--appimage-extract-and-run`).\n"
+        "- **Windows x64** : `GRYZOR-3D-windows-x64.zip` (≈ 60 Mo) — dézipper puis lancer `GRYZOR-3D.exe` "
+        "(garder le dossier `assets/` à côté de l'exe ; CRT lié statiquement, aucun runtime VC++ à installer).\n\n"
+        "### Contenu\n"
+        "- **Rasterisation HQ par défaut** : TAA, SSAO, ombres cascadées, bloom HDR, tonemapping TonyMcMapface.\n"
+        "- **Ray tracing temps réel Bevy Solari** (bascule à chaud **F1** ou `--rt`, budgets `--quality low|medium|high|ultra`) : ReSTIR, éclairage global, "
+        "ombres/reflets raytracés, objets émissifs.\n"
+        "- 4 secteurs (jungle, pont de corde, ruines, gouffre & cascade), 5 armes (fusil, M, S, L, R), soldats, tourelles, drones, pods, "
+        "boss **Mécha Marais-9** en 2 phases.\n"
+        "- Écran titre avec bouton **ABOUT · CRACKTRO** (F2) : cracktro animée (starfield, barres raster, logo, sine scrollers, diapositives).\n"
+        "- **Mode cheat F8** : invincibilité, vies infinies, cadence ×2, dégâts +1.\n"
+        "- 53 modèles 3D générés sous Blender 5.2, 19 textures et 18 sons synthétisés : **100 % procédural, aucun asset externe**.\n"
+        "- Commandes : ZQSD/WASD/flèches, Espace saut, X tir, P pause, F1 RT/raster, F2 cracktro, F8 cheat.\n\n"
+        "### Vérifications\n"
+        "- `cargo test` : 10/10.\n"
+        "- AppImage testée (extraction, résolution des assets, rendu raster HQ, capture 1280×720).\n"
+        "- Exe Windows testé sous **Wine 11.19** (Vulkan NVIDIA, RTX 3070) : lancement, assets, capture 1280×720 ; non testé sur Windows natif.\n"
+        "- Performances mesurées sur RTX 3070 en 1080p : ≈ 101 IPS en RT `medium`, ≈ 60 IPS en RT `high`, ≈ 300 IPS en raster ; "
+        "≈ 60–72 IPS en raster 8K hors-écran.\n\n"
+        "### SHA-256\n"
+        f"{hashes}\n\n"
+        "Construit avec `tools/build_appimage.sh` et `tools/build_windows.sh`. Hommage non commercial, sans affiliation avec Konami. "
+        "Greetz à la scène démo.\n"
+    )
+
+
+def publish_release(owner: str, repo: str, token: str, root: Path, tag: str, name: str) -> None:
+    assets = release_assets(root)
+    for a in assets:
+        if not a.is_file():
+            die(f"Asset manquant : {a}\nLance d'abord tools/build_appimage.sh et tools/build_windows.sh.")
+    body = release_body(assets)
+    st, rel = api_request("GET", f"/repos/{owner}/{repo}/releases/tags/{tag}", token)
+    if st == 200 and isinstance(rel, dict):
+        info(f"release {tag} existante : {rel.get('html_url')} (mise à jour du titre/notes)")
+        st2, rel2 = api_request("PATCH", f"/repos/{owner}/{repo}/releases/{rel['id']}", token, {"name": name, "body": body})
+        if st2 == 200 and isinstance(rel2, dict):
+            rel = rel2
+    elif st == 404:
+        info(f"création de la release {tag}...")
+        st2, rel = api_request(
+            "POST",
+            f"/repos/{owner}/{repo}/releases",
+            token,
+            {"tag_name": tag, "target_commitish": "main", "name": name, "body": body, "draft": False, "prerelease": False},
+        )
+        if st2 not in (200, 201) or not isinstance(rel, dict):
+            die(f"création release HTTP {st2}: {rel}")
+        info(f"release créée : {rel.get('html_url')}")
+    else:
+        die(f"lecture release HTTP {st}: {rel}")
+    for a in assets:
+        upload_release_asset(owner, repo, int(rel["id"]), a, token)
+    info(f"release publiée : {rel.get('html_url')}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Créer (si besoin) un dépôt GitHub privé et y pousser le projet avec git."
@@ -287,6 +396,17 @@ def main() -> None:
         help="N'ouvre pas de prompt ; exige GITHUB_TOKEN / GH_TOKEN dans l'environnement.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Montre ce qui serait fait sans appeler GitHub ni pousser.")
+    parser.add_argument(
+        "--release",
+        action="store_true",
+        help="Après le push, crée/metta à jour une release GitHub (tag --tag) et y joint les paquets de dist/ (AppImage Linux + zip Windows).",
+    )
+    parser.add_argument("--tag", default="v0.1.0", help="Tag de la release (défaut : v0.1.0).")
+    parser.add_argument(
+        "--release-name",
+        default="GRYZOR 3D — JUNGLE STRIKE v0.1.0 — Linux AppImage + Windows x64",
+        help="Titre de la release GitHub.",
+    )
     args = parser.parse_args()
 
     owner = args.owner.strip()
@@ -391,6 +511,8 @@ def main() -> None:
     commit_if_dirty(root, owner, args.commit_message, args.no_commit)
     ensure_remote(root, remote_url)
     push_with_token(root, token)
+    if args.release:
+        publish_release(owner, repo, token, root, args.tag.strip(), args.release_name)
     print(f"\nTerminé ! Dépôt : https://github.com/{owner}/{repo}")
 
 
