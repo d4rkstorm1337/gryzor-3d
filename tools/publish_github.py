@@ -3,6 +3,7 @@
 
 Utilisation typique (depuis la racine du projet) :
     python3 tools/publish_github.py
+    python3 tools/publish_github.py --release          # + release GitHub avec AppImage Linux et zip Windows
     python3 tools/publish_github.py --repo gryzor-3d --make-public
     GITHUB_TOKEN=ghp_xxx python3 tools/publish_github.py --non-interactive
     python3 tools/publish_github.py --dry-run          # test local sans réseau ni token
@@ -427,6 +428,13 @@ def main() -> None:
         remote_url = f"https://github.com/{owner}/{repo}.git"
         info(f"dry-run : remote qui serait configuré -> {remote_url}")
         info("dry-run : dépôt privé créé/vérifié via API GitHub puis git push -u origin main")
+        if args.release:
+            info(f"dry-run : release {args.tag} « {args.release_name} » avec les assets :")
+            for a in release_assets(root):
+                if a.is_file():
+                    info(f"dry-run :   - {a.relative_to(root)} ({a.stat().st_size / 1024 / 1024:.1f} Mo, sha256 {sha256_of(a)[:16]}…)")
+                else:
+                    info(f"dry-run :   - MANQUANT {a.relative_to(root)} (lancer tools/build_appimage.sh et tools/build_windows.sh)")
         return
 
     token = read_token(args.non_interactive)
