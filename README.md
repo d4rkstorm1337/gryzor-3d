@@ -331,7 +331,9 @@ Le script `tools/publish_github.py` (adapté du script `publish_github.py` des a
 
 ```bash
 python3 tools/publish_github.py                 # dépôt privé d4rkstorm1337/gryzor-3d (token demandé en saisie invisible)
+python3 tools/publish_github.py --release       # + release GitHub v0.1.0 avec l'AppImage Linux et le zip Windows en assets
 python3 tools/publish_github.py --make-public   # dépôt public (ou passage en public d'un dépôt privé existant)
+python3 tools/publish_github.py --release --make-public   # tout en public
 python3 tools/publish_github.py --repo mon-nom --owner mon-compte
 python3 tools/publish_github.py --dry-run       # test local sans réseau ni token
 GITHUB_TOKEN=ghp_xxx python3 tools/publish_github.py --non-interactive
@@ -340,7 +342,8 @@ GITHUB_TOKEN=ghp_xxx python3 tools/publish_github.py --non-interactive
 - Il faut un **Personal Access Token** GitHub (classic, case `repo` cochée), **pas** le mot de passe du compte. Le token est lu via `GITHUB_TOKEN` / `GH_TOKEN` ou demandé en saisie masquée (`getpass`, rien ne s'affiche quand tu colles) ; il n'est jamais affiché, écrit sur disque ni passé dans les arguments de git (AskPass temporaire).
 - Le script vérifie que le token appartient au compte cible (`--owner`, défaut `d4rkstorm1337`) et indique la commande à relancer sinon.
 - Pas de force push : si le dépôt distant contient déjà des commits, le script s'arrête et propose `git pull --rebase origin main`.
-- `.gitignore` exclut `/target`, `__pycache__/` et `*.pyc` ; le dépôt local pèse ≈ 100 Mo (assets 52 Mo + captures 58 Mo, dont la capture 8K de 18 Mo).
+- Avec `--release` : après le push de `main`, le script crée (ou met à jour) la release GitHub du tag `--tag` (défaut `v0.1.0`), rédige les notes (contenu, vérifications, SHA-256) et y téléverse `dist/GRYZOR-3D-x86_64.AppImage` (≈ 65 Mo) et `dist/GRYZOR-3D-windows-x64.zip` (≈ 59 Mo) ; un asset de même nom déjà présent est remplacé. Options : `--tag`, `--release-name`.
+- `.gitignore` exclut `/target`, `/dist`, `__pycache__/` et `*.pyc` : les binaires ne sont pas dans l'historique git mais dans les assets de la release ; le dépôt local pèse ≈ 100 Mo (assets 52 Mo + captures 58 Mo, dont la capture 8K de 18 Mo).
 
 ## 9. Compiler les paquets distribuables (AppImage Linux / .exe Windows)
 
