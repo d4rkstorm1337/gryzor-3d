@@ -325,25 +325,18 @@ Vérifié également par exécution réelle : partie complète en pilote automat
 - **Assets générés** : les modèles Blender sont volontairement stylisés « low-poly chunky avec biseaux » (pas de sculptures organiques ni de textures 4K) ; les scripts sont fournis pour les régénérer/modifier.
 - **Licence / propriété intellectuelle** : Gryzor est une marque de Konami. Ce projet est un hommage non commercial ; aucun code, graphisme, niveau ou son d'origine n'est réutilisé. Tous les assets 3D, textures, musiques et bruitages sont générés par les scripts de `tools/`. Polices : DejaVu (licence libre Bitstream Vera).
 
-## 8. Publier / mettre à jour sur GitHub
+## 8. Mettre à jour le dépôt GitHub
 
-Le script `tools/publish_github.py` (adapté du script `publish_github.py` des autres projets) crée le dépôt s'il n'existe pas, commite, configure le remote `origin` et pousse la branche `main` :
+Le dépôt distant est `https://github.com/d4rkstorm1337/gryzor-3d` (branche `main`, releases avec les binaires dans l'onglet *Releases*).
+`dist/` et `target/` sont ignorés par git : les paquets compilés (§ 9) sont joints aux releases GitHub, pas à l'historique git.
 
 ```bash
-python3 tools/publish_github.py                 # dépôt privé d4rkstorm1337/gryzor-3d (token demandé en saisie invisible)
-python3 tools/publish_github.py --release       # + release GitHub v0.1.0 avec l'AppImage Linux et le zip Windows en assets
-python3 tools/publish_github.py --make-public   # dépôt public (ou passage en public d'un dépôt privé existant)
-python3 tools/publish_github.py --release --make-public   # tout en public
-python3 tools/publish_github.py --repo mon-nom --owner mon-compte
-python3 tools/publish_github.py --dry-run       # test local sans réseau ni token
-GITHUB_TOKEN=ghp_xxx python3 tools/publish_github.py --non-interactive
+git add -A
+git commit -m "Description de la modification"
+git push origin main
 ```
 
-- Il faut un **Personal Access Token** GitHub (classic, case `repo` cochée), **pas** le mot de passe du compte. Le token est lu via `GITHUB_TOKEN` / `GH_TOKEN` ou demandé en saisie masquée (`getpass`, rien ne s'affiche quand tu colles) ; il n'est jamais affiché, écrit sur disque ni passé dans les arguments de git (AskPass temporaire).
-- Le script vérifie que le token appartient au compte cible (`--owner`, défaut `d4rkstorm1337`) et indique la commande à relancer sinon.
-- Pas de force push : si le dépôt distant contient déjà des commits, le script s'arrête et propose `git pull --rebase origin main`.
-- Avec `--release` : après le push de `main`, le script crée (ou met à jour) la release GitHub du tag `--tag` (défaut `v0.1.0`), rédige les notes (contenu, vérifications, SHA-256) et y téléverse `dist/GRYZOR-3D-x86_64.AppImage` (≈ 65 Mo) et `dist/GRYZOR-3D-windows-x64.zip` (≈ 59 Mo) ; un asset de même nom déjà présent est remplacé. Options : `--tag`, `--release-name`.
-- `.gitignore` exclut `/target`, `/dist`, `__pycache__/` et `*.pyc` : les binaires ne sont pas dans l'historique git mais dans les assets de la release ; le dépôt local pèse ≈ 100 Mo (assets 52 Mo + captures 58 Mo, dont la capture 8K de 18 Mo).
+Pour publier une nouvelle version : lancer `./tools/build_appimage.sh` et `./tools/build_windows.sh`, créer le tag (`git tag v0.1.1 && git push origin v0.1.1`) puis joindre `dist/GRYZOR-3D-x86_64.AppImage` et `dist/GRYZOR-3D-windows-x64.zip` à la release (GitHub > Releases > Draft a new release, ou `gh release create`).
 
 ## 9. Compiler les paquets distribuables (AppImage Linux / .exe Windows)
 
